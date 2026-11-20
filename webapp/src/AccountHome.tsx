@@ -7,7 +7,7 @@ import { accountRequest, filterAccountEvents } from './account-api'
 import type { AccountEventSummary, AccountProfile, AccountAction } from './account-api'
 import './account.css'
 
-const VIDEO_ID = 'PLACEHOLDER_VIDEO_ID'
+const VIDEO_ID = 'CJTREkfDmkw'
 
 export interface AccountHomeProps {
   account: AccountProfile | null
