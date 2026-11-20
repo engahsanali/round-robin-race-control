@@ -7,6 +7,8 @@ import { accountRequest, filterAccountEvents } from './account-api'
 import type { AccountEventSummary, AccountProfile, AccountAction } from './account-api'
 import './account.css'
 
+const VIDEO_ID = 'PLACEHOLDER_VIDEO_ID'
+
 export interface AccountHomeProps {
   account: AccountProfile | null
   events: AccountEventSummary[]
@@ -106,6 +108,17 @@ function SignIn({ onRefresh }: { onRefresh: () => Promise<void> }) {
       {mode === 'login' ? <button className="account-text-button" onClick={() => { setMode('forgot'); setError(''); setMessage('') }}>Forgot password?</button>
         : <button className="account-text-button" onClick={() => { setMode('login'); setError(''); setMessage('') }}>Back to sign in</button>}
     </section>
+    {mode === 'login' && <section className="account-card account-tutorial" aria-labelledby="account-tutorial-title">
+      <h2 id="account-tutorial-title">Race Manager tutorial</h2>
+      <iframe
+        src={`https://www.youtube-nocookie.com/embed/${VIDEO_ID}`}
+        title="Round Robin Race Manager tutorial"
+        loading="lazy"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+        allowFullScreen
+      />
+      <a href={`https://www.youtube.com/watch?v=${VIDEO_ID}`} target="_blank" rel="noopener noreferrer">Watch on YouTube</a>
+    </section>}
   </main>
 }
 
