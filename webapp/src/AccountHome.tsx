@@ -108,7 +108,7 @@ function SignIn({ onRefresh }: { onRefresh: () => Promise<void> }) {
       {mode === 'login' ? <button className="account-text-button" onClick={() => { setMode('forgot'); setError(''); setMessage('') }}>Forgot password?</button>
         : <button className="account-text-button" onClick={() => { setMode('login'); setError(''); setMessage('') }}>Back to sign in</button>}
     </section>
-    {mode === 'login' && <section className="account-card account-tutorial" aria-labelledby="account-tutorial-title">
+    {(mode === 'login' || mode === 'signup') && <section className="account-card account-tutorial" aria-labelledby="account-tutorial-title">
       <h2 id="account-tutorial-title">Race Manager tutorial</h2>
       <iframe
         src={`https://www.youtube-nocookie.com/embed/${VIDEO_ID}`}
