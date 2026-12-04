@@ -4,7 +4,7 @@
 
 **Status:** moved off Netlify on 22 November 2026. Accounts, sign-in and data all run on the VPS.
 
-The Netlify copy (round-robin-race-manager.netlify.app) keeps running independently, with its own Netlify Identity accounts and Blobs data. The two copies do not sync.
+The legacy Netlify site was permanently deleted on 4 December 2026. Its independent Blob stores and Identity user records were exported and verified in an encrypted retirement archive before deletion.
 
 The Netlify build still works unchanged. The VPS build sets `VITE_BASE=/roundrobin/` and `VITE_AUTH=local`, and runs the same function code in a small Node server.
 
@@ -69,6 +69,8 @@ Verification and password-reset emails go out through Resend from `Round Robin <
 ## Admin dashboard
 
 `/roundrobin/admin/` is not linked from the app. Sign-in is **Google only**, for the addresses in `RR_ADMIN_GOOGLE_EMAILS` (engrahsanali91@gmail.com and ahsantechlabs@gmail.com). It reuses the app's Google client and callback (`/roundrobin/api/auth/google/start?for=admin`; the purpose is stored with the OAuth state), so no extra redirect URI is needed. Admin sign-in never creates an app account. Any other Google account sees "That Google account is not authorised for the Race Manager admin." Removing an address from the list ends its session on the next request.
+
+Select a user row or use the keyboard to activate the email button. The read-only portal shows their profile, race settings, events, season standings and account activity. Select an event for preliminaries, finals and reraces, entrant and car lists, started and scheduled rounds, heat results, group standings, podiums, fees and race activity. Every portal or event view records the admin and target account in the admin audit log.
 
 The `rr_admin` cookie is httpOnly, Secure, SameSite=Strict, Path=/roundrobin/admin, for 8 hours. Sign-in is limited to 5 tries per IP and 30 in total per 15 minutes. Sign-ins and refusals go to the audit log.
 

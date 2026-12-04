@@ -2,6 +2,29 @@
 
 All production changes to Round Robin Race Manager are recorded here using semantic versioning.
 
+## [2.1.0] - 2026-12-04
+
+### Added
+
+- Select a user in owner admin to open their read-only organiser portal, including profile settings, events, season results and activity.
+- Open an event to review entrants, vehicles, preliminaries, finals, reraces, round progress, heat winners, standings, podiums, fees and the event activity log.
+- Record the owner account and target account for each portal and event view.
+
+### Removed
+
+- Retired the separate Netlify project after verifying an encrypted archive of 220 Blob objects and four Identity records. The VPS app continues at ahsantechlabs.com.
+
+### Validation
+
+- 59 unit tests and both application builds passed. The isolated hosted VPS candidate passed signup, desktop/mobile race workflows, admin row and event drill-down, cross-workspace denial tests, and independent bracket saves with HTTP 200 and 409 for concurrent same-bracket saves.
+- Production image `rr-race-manager:f689096` is healthy. Verified the live owner Google sign-in, saved event drill-down, bracket entrants, standings and heat results. Signed-out admin API requests returned 401. The public and branch Netlify URLs returned 404.
+
+### Screenshots
+
+![Admin event insights on desktop with synthetic race data](docs/screenshots/v2.1.0-admin-event-desktop.png)
+
+![Admin event insights on mobile with synthetic race data](docs/screenshots/v2.1.0-admin-event-mobile.png)
+
 ## [2.0.0] - 2026-11-20
 
 ### Added

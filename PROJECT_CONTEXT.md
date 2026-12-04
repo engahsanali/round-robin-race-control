@@ -4,13 +4,13 @@
 
 The active product is the Round Robin Race Manager web app in [`webapp/`](webapp/). It replaces the race-day workflow previously handled through the Excel workbooks while preserving the tested scheduling rules and familiar bracket terminology.
 
-- Production: <https://round-robin-race-manager.netlify.app>
+- Production: <https://ahsantechlabs.com/roundrobin/>
+- Owner admin: <https://ahsantechlabs.com/roundrobin/admin/>
 - Source repository: <https://github.com/engahsanali/round-robin-race-control>
-- Current version: **1.3.0**
-- Hosting: Netlify
-- Storage: Netlify Blobs plus a local offline copy in the browser
+- Hosting: Hostinger VPS
+- Storage: VPS-backed file store plus a local offline copy in the browser
 - UI: React and TypeScript, built with Vite
-- Server API: Netlify Functions
+- Server API: Node server with the application function handlers and VPS account sessions
 
 ## Current release status
 

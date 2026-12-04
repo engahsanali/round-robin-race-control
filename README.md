@@ -2,8 +2,9 @@
 
 Race-day web app for running independent preliminary brackets, finals, reraces, rankings, and owner-based entry fees.
 
-- Production: <https://round-robin-race-manager.netlify.app>
-- Current version: **1.1.0**
+- Production: <https://ahsantechlabs.com/roundrobin/>
+- Owner admin: <https://ahsantechlabs.com/roundrobin/admin/>
+- Hosting and operations: [VPS runbook](webapp/docs/VPS.md)
 - Application source: [`webapp/`](webapp/)
 - Project context: [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md)
 - Product requirements: [`webapp/docs/PRD.md`](webapp/docs/PRD.md)
