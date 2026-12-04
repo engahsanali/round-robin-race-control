@@ -9,6 +9,7 @@ const api = async (path, options = {}) => {
 }
 const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body || {}) })
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const money = amount => new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' }).format(amount)
 const when = value => value ? new Date(value).toLocaleString('en-AU', { timeZone: 'Australia/Perth', dateStyle: 'medium', timeStyle: 'short' }) + ' AWST' : '—'
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content }
 let state = { users: [], unlinked: [], sort: 'createdAt', dir: -1, query: '', status: 'all', tab: 'users' }
@@ -81,7 +82,7 @@ function render() {
     </div></div>
     <div class="card" style="overflow-x:auto"><table><thead><tr>${columns.map(([key, label]) => `<th data-sort="${key}">${label}${state.sort === key ? (state.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>
     <tbody>${rows.map(user => `<tr data-id="${user.id}">
-      <td><b>${esc(user.email)}</b><br><span class="muted">${esc(user.name)}${user.nickname ? ' · ' + esc(user.nickname) : ''}</span>${user.resetRequested ? ' <span class="pill bad">reset requested</span>' : ''}</td>
+      <td><button type="button" class="text-button">${esc(user.email)}</button><br><span class="muted">${esc(user.name)}${user.nickname ? ' · ' + esc(user.nickname) : ''}</span>${user.resetRequested ? ' <span class="pill bad">reset requested</span>' : ''}</td>
       <td>${esc(user.signupMethod)}</td><td>${when(user.createdAt)}</td><td>${user.verifiedAt ? '<span class="pill ok">yes</span>' : '<span class="pill">no</span>'}</td>
       <td>${when(user.lastLoginAt)}</td><td class="num">${user.loginCount}</td><td class="num">${user.totals.events}</td><td class="num">${user.totals.brackets}</td>
       <td class="num">${user.totals.heatsRun}</td><td>${when(value(user, 'lastActive'))}</td>
@@ -99,10 +100,20 @@ function bindTabs() { app.querySelectorAll('[data-tab]').forEach(b => b.addEvent
 
 async function detail(id) {
   const box = document.getElementById('detail')
-  const { user, stats, activity } = await api('/users/' + id)
-  box.replaceChildren(h(`<div class="card"><h2>${esc(user.email)}</h2>
+  const loading = h('<p role="status">Loading user portal…</p>').firstElementChild
+  box.replaceChildren(loading)
+  let data
+  try { data = await api('/users/' + id) } catch (error) {
+    if (loading.isConnected) loading.textContent = error.message
+    return
+  }
+  if (!loading.isConnected) return
+  const { user, stats, activity, profile, season } = data
+  box.replaceChildren(h(`<div class="card"><h2 tabindex="-1">User portal · ${esc(user.email)}</h2>
+    <p class="muted">Admin view · Read-only race data</p>
     <div class="grid">
-      <div class="stat"><span class="muted">Name</span><b>${esc(user.name) || '—'}</b>${esc(user.nickname)}</div>
+      <div class="stat"><span class="muted">Name</span><b>${esc(profile.name) || '—'}</b>${esc(profile.nickname)}</div>
+      <div class="stat"><span class="muted">Race settings</span>${esc(profile.timezone)}<br>Default fee ${money(profile.entryFee)}</div>
       <div class="stat"><span class="muted">Signed up</span>${when(user.createdAt)}<br>via ${esc(user.signupMethod)}${user.signupIp ? '<br>IP ' + esc(user.signupIp) : ''}</div>
       <div class="stat"><span class="muted">Email verified</span>${user.verifiedAt ? when(user.verifiedAt) : 'No'}</div>
       <div class="stat"><span class="muted">Last login / seen</span>${when(user.lastLoginAt)}<br>${when(user.lastSeenAt)}</div>
@@ -110,7 +121,7 @@ async function detail(id) {
       <div class="stat"><span class="muted">Events · brackets · races</span><b>${stats.totals.events} · ${stats.totals.brackets} · ${stats.totals.heatsRun}</b>${stats.podiums} podium sets, ${stats.published} public displays</div>
       <div class="stat"><span class="muted">Account</span>${user.disabledAt ? 'Disabled ' + when(user.disabledAt) : 'Enabled'}<br>${user.hasPassword ? 'Password set' : 'No password yet'}<br>${user.googleSub ? 'Google linked' : ''}<br><span class="muted">User ${esc(user.id)}<br>Workspace ${esc(user.workspaceId)}</span></div>
     </div>
-    <div class="actions">
+    <details><summary>Account management</summary><div class="actions">
       <button data-act="reset-link" class="primary">Create reset link</button>
       <button data-act="email-reset">Email reset link</button>
       ${user.verifiedAt ? '' : '<button data-act="email-verify">Email verification link</button>'}
@@ -120,11 +131,15 @@ async function detail(id) {
       ${user.disabledAt ? '<button data-act="enable">Enable</button>' : '<button data-act="disable" class="danger">Disable</button>'}
       <button data-act="delete" class="danger">Delete login…</button>
     </div>
-    ${state.unlinked.length ? `<div class="row"><label>Give this user an old workspace<select id="ws">${state.unlinked.map(w => `<option value="${w.workspaceId}">${w.workspaceId.slice(0, 8)}… · ${w.totals.events} events</option>`).join('')}</select></label><button data-act="link-workspace">Link workspace</button></div>` : ''}<div id="result"></div>
+    ${state.unlinked.length ? `<div class="row"><label>Give this user an old workspace<select id="ws">${state.unlinked.map(w => `<option value="${w.workspaceId}">${w.workspaceId.slice(0, 8)}… · ${w.totals.events} events</option>`).join('')}</select></label><button data-act="link-workspace">Link workspace</button></div>` : ''}<div id="result"></div></details>
     <h3>Events</h3><table><thead><tr><th>Event</th><th>Date</th><th>Status</th><th>Brackets</th><th>Entrants</th><th>Races run</th><th>Updated</th></tr></thead>
-    <tbody>${stats.events.map(e => `<tr><td>${esc(e.name)}<br><span class="muted">${esc(e.venue)}</span></td><td>${esc(e.date)}</td><td>${esc(e.status)}</td><td class="num">${e.brackets}</td><td class="num">${e.entrants}</td><td class="num">${e.heatsRun} / ${e.races}</td><td>${when(e.updatedAt)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No events.</td></tr>'}</tbody></table>
+    <tbody>${stats.events.map(e => `<tr><td><button type="button" class="text-button" data-event="${esc(e.id)}">${esc(e.name)}</button><br><span class="muted">${esc(e.venue)}</span></td><td>${esc(e.date)}</td><td>${esc(e.status)}</td><td class="num">${e.brackets}</td><td class="num">${e.entrants}</td><td class="num">${e.heatsRun} / ${e.races}</td><td>${when(e.updatedAt)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No events.</td></tr>'}</tbody></table>
+    <div id="event-insights"></div>
+    <h3>Season standings</h3>
+    ${insightTable(['Player', 'First', 'Second', 'Third', 'Events', 'Points'], season.map(row => [row.name, row.first, row.second, row.third, row.events, row.points ?? '—']), 'No confirmed season results.')}
     <h3>Recent activity</h3><table><tbody>${activity.slice(0, 40).map(a => `<tr><td>${when(a.at)}</td><td>${esc(a.type)}</td><td class="muted">${esc(a.detail || '')} ${a.ip ? 'IP ' + esc(a.ip) : ''}</td></tr>`).join('') || '<tr><td class="muted">None yet.</td></tr>'}</tbody></table></div>`))
-  box.scrollIntoView({ behavior: 'smooth' })
+  box.querySelector('h2').focus()
+  box.querySelectorAll('button[data-event]').forEach(button => button.addEventListener('click', () => loadEvent(id, button)))
   box.querySelectorAll('[data-act]').forEach(button => button.addEventListener('click', async () => {
     const act = button.dataset.act
     const body = { action: act }
@@ -142,10 +157,64 @@ async function detail(id) {
   }))
 }
 
+function insightTable(headers, rows, empty = 'No saved results.') {
+  if (!rows.length) return `<p class="muted">${esc(empty)}</p>`
+  return `<div class="table-scroll"><table><thead><tr>${headers.map(label => `<th scope="col">${esc(label)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+}
+
+const car = entry => entry ? [entry.name, entry.carNumber && '#' + entry.carNumber].filter(Boolean).join(' ') : '—'
+const groupStage = { main: 'Preliminaries', finals: 'Finals', rerace: 'Reraces' }
+
+function groupInsights(group) {
+  return `<details class="race-group">
+    <summary>${esc(groupStage[group.stage])} · ${esc(group.category)} · ${esc(group.label)} <span class="muted">
+      ${group.entrants.length} entries · ${group.roundsStarted} / ${group.rounds} rounds started · ${group.completed} / ${group.heats.length} heats complete</span></summary>
+    <h5>Entrants</h5>
+    ${insightTable(['Player', 'Car'], group.entrants.map(entry => [entry.name || '—', entry.carNumber || '—']))}
+    <h5>Standings</h5>
+    ${insightTable(['Rank', 'Player', 'Car', 'Wins', 'Losses', 'Heats run'], group.standings.map(row => [row.rank, row.name, row.carNumber, row.wins, row.losses, row.completed]))}
+    <h5>Heat schedule and results</h5>
+    ${insightTable(['Round', 'Heat', 'Lane 1', 'Lane 2', 'Lane 3', 'Winner'], group.heats.map(heat => [heat.round, heat.heat, ...heat.lanes.map(car), heat.winner ? car(heat.winner) : 'Pending']))}</details>`
+}
+
+async function loadEvent(userId, button) {
+  const box = document.getElementById('event-insights')
+  const loading = h('<p role="status">Loading event…</p>').firstElementChild
+  box.replaceChildren(loading)
+  let event
+  try { ({ event } = await api('/users/' + userId + '/events/' + encodeURIComponent(button.dataset.event))) }
+  catch (error) {
+    if (loading.isConnected) loading.textContent = error.message
+    return
+  }
+  if (!loading.isConnected) return
+  const sum = fn => event.groups.reduce((total, group) => total + fn(group), 0)
+  box.replaceChildren(h(`<section class="event-insights">
+    <h3 tabindex="-1">${esc(event.name)}</h3>
+    <p>${[event.date, event.venue, event.status, event.published ? 'Public display enabled' : 'Private display'].filter(Boolean).map(esc).join(' · ')}</p>
+    <p>${event.groups.length} brackets · ${sum(group => group.roundsStarted)} / ${sum(group => group.rounds)} rounds started across brackets · ${sum(group => group.completed)} / ${sum(group => group.heats.length)} heats complete</p>
+    <h4>Brackets, entrants and results</h4>
+    ${event.groups.map(groupInsights).join('') || '<p class="muted">No brackets with entries or heats.</p>'}
+    <h4>Confirmed podiums</h4>
+    ${event.podiums.map(podium => `<p>${esc(podium.className)} · ${when(podium.confirmedAt)}${podium.reason ? ' · ' + esc(podium.reason) : ''}<br>
+      ${podium.finishers.map(entry => entry.place + '. ' + esc(car(entry))).join(' · ')}</p>`).join('') || '<p class="muted">No confirmed podiums.</p>'}
+    <h4>Fees and payments</h4><p>Entry fee ${money(event.entryFee)}</p>
+    ${insightTable(['Player', 'Entries', 'Due', 'Paid', 'Prize credit', 'Balance'], event.fees.map(row => [
+      row.displayName, row.entries, money(row.due), money(row.paid), money(row.prize), money(row.balance),
+    ]), 'No fee-paying entries.')}
+    <h4>Event activity</h4>
+    ${insightTable(['When', 'Action', 'Detail'], event.audit.map(row => [when(row.at), row.action, row.message]), 'No recorded activity.')}
+    <button type="button" data-close-event>Close event</button>
+    </section>`))
+  box.querySelector('h3').focus()
+  box.querySelector('[data-close-event]').addEventListener('click', () => { box.replaceChildren(); button.focus() })
+}
+
 async function renderAudit(tabs) {
   const { audit } = await api('/audit')
-  app.replaceChildren(h(`${tabs}<div class="card"><table><thead><tr><th>When</th><th>Action</th><th>User</th><th>IP</th></tr></thead><tbody>
-    ${audit.map(a => `<tr><td>${when(a.at)}</td><td>${esc(a.action)}</td><td>${esc(a.email || '')}</td><td class="muted">${esc(a.ip)}</td></tr>`).join('') || '<tr><td class="muted">Nothing yet.</td></tr>'}</tbody></table></div>`))
+  app.replaceChildren(h(`${tabs}<div class="card"><table><thead><tr><th>When</th><th>Action</th><th>Account</th><th>Target</th><th>IP</th></tr></thead><tbody>
+    ${audit.map(a => `<tr><td>${when(a.at)}</td><td>${esc(a.action)}</td><td>${esc(a.email || '')}</td><td>${esc(a.targetEmail || '')}</td><td class="muted">${esc(a.ip)}</td></tr>`).join('') || '<tr><td class="muted">Nothing yet.</td></tr>'}</tbody></table></div>`))
   bindTabs()
 }
 

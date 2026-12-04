@@ -20,8 +20,8 @@ button.ghost { background: transparent; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { cursor: pointer; user-select: none; white-space: nowrap; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
-tbody tr { cursor: pointer; }
-tbody tr:hover { background: #f0f4fa; }
+tbody tr[data-id] { cursor: pointer; }
+tbody tr[data-id]:hover { background: #f0f4fa; }
 .pill { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: #eef1f6; }
 .pill.ok { background: #e3f3e9; color: var(--ok); }
 .pill.bad { background: #fbe9e7; color: var(--bad); }
@@ -39,3 +39,11 @@ tbody tr:hover { background: #f0f4fa; }
 
 a.button { display: inline-block; text-decoration: none; padding: 9px 16px; border-radius: 6px; border: 1px solid var(--line); }
 a.button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+.text-button { border: 0; padding: 0; color: var(--accent); font-weight: 650; text-decoration: underline; text-align: left; }
+.table-scroll { overflow-x: auto; }
+.event-insights { margin: 16px 0; border: 1px solid var(--line); padding: 12px; border-radius: 8px; }
+.race-group { margin: 8px 0; border: 1px solid var(--line); padding: 10px; border-radius: 6px; }
+.race-group summary, #detail summary { cursor: pointer; }
+.race-group summary span { display: block; margin-top: 4px; }
+.tabs { flex-wrap: wrap; }
