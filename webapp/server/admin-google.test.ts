@@ -4,7 +4,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { findUserByEmail } from './auth'
+import { createUser, findUserByEmail } from './auth'
+import { getStore } from './blobs'
+import { addAudit, createEvent, reconcileGroup, setWinner } from '../src/domain'
 import { clearKeyCache, handleGoogleAuth } from './google'
 import { handleAdmin } from './admin'
 
@@ -72,6 +74,44 @@ describe('admin Google sign-in', () => {
     process.env.RR_ADMIN_GOOGLE_EMAILS = 'owner2@gmail.test'
     expect((await admin('/api/users', session)).status).toBe(401) // removed from the list: session ends
     process.env.RR_ADMIN_GOOGLE_EMAILS = 'Owner.One@gmail.test, owner2@gmail.test'
+  })
+  it('shows saved event insights only to a signed-in admin and only for the selected workspace', async () => {
+    const owner = await createUser({ email: 'organiser@example.test', name: 'Organiser', nickname: '', password: null, method: 'admin', ip: ctx.ip, verified: true })
+    const other = await createUser({ email: 'other@example.test', name: 'Other', nickname: '', password: null, method: 'admin', ip: ctx.ip, verified: true })
+    const store = getStore({ name: 'race-manager-accounts-v2' })
+    const prefix = `workspaces/${owner!.workspaceId}/`
+    const event = { ...createEvent('Friday races', '2026-12-04', 'Club'), id: 'fixture-event', ownerKey: 'never-return-owner-key' }
+    const base = event.mainClasses[0].groups[0]
+    const entrants = base.entrants.map((entrant, index) => index < 6 ? { ...entrant, name: index === 0 ? 'First Racer' : 'Other racer', carNumber: String(index + 1) } : entrant)
+    const scheduled = reconcileGroup({ ...base, entrants })
+    const scored = setWinner(scheduled, scheduled.heats[0].id, scheduled.heats[0].lanes.find(Boolean)!)
+    const item = addAudit(event, 'result', 'Heat winner recorded').audit[0]
+    await store.setJSON(prefix + 'event/' + event.id, event)
+    await store.setJSON(prefix + 'group/' + event.id + '/' + scored.id, { group: scored, audit: [item], updatedAt: event.updatedAt })
+    await store.setJSON(prefix + 'publication/' + event.id, { code: 'never-return-publish-code' })
+
+    const route = `/api/users/${owner!.id}`
+    expect((await admin(route + '/events/' + event.id)).status).toBe(401)
+    const done = await adminSignIn('owner2@gmail.test')
+    const cookie = (done.headers['Set-Cookie'] as string[]).find(c => c.startsWith('rr_admin='))!.split(';')[0]
+    expect((await admin(route, cookie)).data).toMatchObject({
+      profile: { timezone: 'Australia/Perth' }, stats: { events: [{ name: 'Friday races', heatsRun: 1 }] },
+    })
+    const payload = await admin(route + '/events/' + event.id, cookie)
+    expect(payload.status).toBe(200)
+    expect(payload.data.event).toMatchObject({
+      name: 'Friday races', published: true, audit: expect.arrayContaining([expect.objectContaining({ message: 'Heat winner recorded' })]),
+      groups: [{ roundsStarted: 1, completed: 1, entrants: expect.arrayContaining([{ name: 'First Racer', carNumber: '1' }]) }],
+    })
+    expect(payload.data.event.groups[0].heats[0].winner).toBeTruthy()
+    expect(JSON.stringify(payload.data)).not.toContain('never-return-')
+    expect((await admin(`/api/users/${other!.id}/events/${event.id}`, cookie)).status).toBe(404)
+    expect((await admin(route + '/events/' + event.id, cookie, 'POST')).status).toBe(405)
+    expect(await store.get(prefix + 'event/' + event.id, { type: 'json' })).toEqual(event)
+    expect((await admin('/api/audit', cookie)).data.audit).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'view-user-portal', email: 'owner2@gmail.test', targetEmail: owner!.email }),
+      expect.objectContaining({ action: 'view-user-event', userId: owner!.id, eventId: event.id }),
+    ]))
   })
   it('refuses any other Google account with a not-authorised message', async () => {
     const done = await adminSignIn('someone@gmail.test')

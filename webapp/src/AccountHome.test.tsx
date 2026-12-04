@@ -26,3 +26,15 @@ it('offers password reset without collecting the account email again', () => {
   expect(html).not.toContain('private-token')
   expect(html).not.toContain('name="email"')
 })
+
+it('shows the tutorial video on the first signed-out sign-in screen', () => {
+  vi.stubGlobal('location', { search: '', hash: '' })
+  const html = renderToStaticMarkup(<AccountHome {...props} />)
+  expect(html).toContain('Sign in')
+  expect(html).toContain('Sign up')
+  expect(html).toContain('https://www.youtube-nocookie.com/embed/CJTREkfDmkw')
+  expect(html).toContain('loading="lazy"')
+  expect(html).toContain('title="Round Robin Race Manager tutorial"')
+  expect(html).toContain('https://www.youtube.com/watch?v=CJTREkfDmkw')
+  expect(html).toContain('Watch on YouTube')
+})

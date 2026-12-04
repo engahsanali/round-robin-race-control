@@ -13,6 +13,11 @@ import type { User } from './auth'
 import { parseCookies, serializeCookie } from './runtime'
 import { verifyTotp } from './totp'
 import { emailAccountLink } from './mail'
+import { addMissingClasses, allGroups, feeRows, replaceGroup, standings } from '../src/domain'
+import { aggregatePodiums } from '../src/results'
+import type { ConfirmedPodium } from '../src/results'
+import type { EventData, GroupRecord, RaceGroup } from '../src/types'
+import type { Profile } from '../netlify/functions/lib/account-store'
 import adminHtml from './admin/index.html?raw'
 import adminJs from './admin/admin.js?raw'
 import adminCss from './admin/admin.css?raw'
@@ -96,8 +101,63 @@ export async function adminGoogleSignIn(email: string, ctx: AdminContext): Promi
 }
 
 interface EventStats { id: string; name: string; date: string; venue: string; status: string; updatedAt: string; brackets: number; entrants: number; races: number; heatsRun: number }
-type Group = { id: string; entrants?: { name?: string }[]; heats?: { winnerId?: string | null }[] }
-type EventDoc = { id: string; name: string; date: string; venue: string; status: string; updatedAt: string; createdAt?: string; mainClasses: { groups: Group[] }[]; finalsClasses: { groups: Group[] }[]; reraces: Group[] }
+async function savedGroups(prefix: string, event: EventData, keys: string[]) {
+  const groups = new Map(allGroups(event).map(group => [group.id, group]))
+  const records: GroupRecord[] = []
+  for (const key of keys.filter(key => key.startsWith(prefix + 'group/' + event.id + '/'))) {
+    const record = await accounts().get(key, { type: 'json' }) as GroupRecord | null
+    if (record?.group && groups.get(record.group.id)?.kind === record.group.kind && key === prefix + 'group/' + event.id + '/' + record.group.id) records.push(record)
+  }
+  return records
+}
+
+async function eventInsights(prefix: string, id: string) {
+  const store = accounts()
+  const [base, listed, podiums, publication] = await Promise.all([
+    store.get(prefix + 'event/' + id, { type: 'json' }) as Promise<EventData | null>,
+    store.list({ prefix: prefix + 'group/' + id + '/' }),
+    store.get(prefix + 'podiums/' + id, { type: 'json' }) as Promise<ConfirmedPodium[] | null>,
+    store.get(prefix + 'publication/' + id, { type: 'json' }) as Promise<{ code: string | null } | null>,
+  ])
+  if (!base || base.id !== id) return null
+  let event = addMissingClasses(base)
+  const records = await savedGroups(prefix, event, listed.blobs.map(blob => blob.key))
+  for (const record of records) event = replaceGroup(event, record.group)
+  const audit = new Map([...base.audit, ...records.flatMap(record => record.audit ?? [])].map(entry => [entry.id, entry]))
+  const describeGroup = (group: RaceGroup, category: string) => {
+    const entrants = group.entrants.filter(entry => entry.name.trim() || entry.carNumber.trim())
+    const completed = group.heats.filter(heat => heat.winnerId)
+    return {
+      label: group.label, category, stage: group.kind,
+      entrants: entrants.map(({ name, carNumber }) => ({ name, carNumber })),
+      rounds: new Set(group.heats.map(heat => heat.round)).size,
+      roundsStarted: new Set(completed.map(heat => heat.round)).size,
+      completed: completed.length,
+      heats: group.heats.map(({ round, heat, lanes, winnerId }) => {
+        const entry = (id: string | null) => {
+          const entrant = id && entrants.find(item => item.id === id)
+          return entrant ? { name: entrant.name, carNumber: entrant.carNumber } : null
+        }
+        return { round, heat, lanes: lanes.map(entry), winner: entry(winnerId) }
+      }),
+      standings: standings(group).map(({ entrant, rank, wins, losses, completed }) => ({
+        name: entrant.name, carNumber: entrant.carNumber, rank, wins, losses, completed,
+      })),
+    }
+  }
+  const groups = [
+    ...[...event.mainClasses, ...event.finalsClasses].flatMap(raceClass => raceClass.groups.map(group => describeGroup(group, raceClass.name))),
+    ...event.reraces.map(group => describeGroup(group, 'Reraces')),
+  ].filter(group => group.entrants.length || group.heats.length)
+  return {
+    name: event.name, date: event.date, venue: event.venue, status: event.status, entryFee: event.entryFee,
+    published: Boolean(publication?.code), groups, fees: feeRows(event),
+    podiums: (podiums ?? []).map(({ className, confirmedAt, reason, finishers }) => ({
+      className, confirmedAt, reason, finishers: finishers.map(({ place, name, carNumber }) => ({ place, name, carNumber })),
+    })),
+    audit: [...audit.values()].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 250).map(({ at, action, message }) => ({ at, action, message })),
+  }
+}
 
 async function workspaceStats(workspaceId: string) {
   const store = accounts()
@@ -105,14 +165,12 @@ async function workspaceStats(workspaceId: string) {
   const { blobs } = await store.list({ prefix })
   const events: EventStats[] = []
   for (const blob of blobs.filter(item => item.key.startsWith(prefix + 'event/'))) {
-    const event = await store.get(blob.key, { type: 'json' }) as EventDoc | null
+    const event = await store.get(blob.key, { type: 'json' }) as EventData | null
     if (!event) continue
-    const groups = new Map<string, Group>()
-    for (const group of [...event.mainClasses.flatMap(c => c.groups), ...event.finalsClasses.flatMap(c => c.groups), ...event.reraces]) groups.set(group.id, group)
-    for (const item of blobs.filter(entry => entry.key.startsWith(`${prefix}group/${event.id}/`))) {
-      const record = await store.get(item.key, { type: 'json' }) as { group?: Group; updatedAt?: string } | null
-      if (record?.group && groups.has(record.group.id)) groups.set(record.group.id, record.group)
-      if (record?.updatedAt && record.updatedAt > event.updatedAt) event.updatedAt = record.updatedAt
+    const groups = new Map(allGroups(event).map(group => [group.id, group]))
+    for (const record of await savedGroups(prefix, event, blobs.map(blob => blob.key))) {
+      groups.set(record.group.id, record.group)
+      if (record.updatedAt > event.updatedAt) event.updatedAt = record.updatedAt
     }
     const used = [...groups.values()].filter(group => (group.entrants ?? []).some(entry => entry.name))
     const heats = used.flatMap(group => group.heats ?? [])
@@ -208,15 +266,35 @@ export async function handleAdmin(req: IncomingMessage, res: ServerResponse, pat
 
   if (route === '/audit' && method === 'GET') return send(res, 200, { audit: (await authStore().get('admin/audit', { type: 'json' })) ?? [] })
 
-  const match = /^\/users\/([0-9a-f-]{36})(\/action)?$/.exec(route)
+  const match = /^\/users\/([0-9a-f-]{36})(?:\/(action|events\/([A-Za-z0-9_-]{8,80})))?$/.exec(route)
   if (!match) return send(res, 404, { error: 'Not found' })
   const user = await getUser(match[1])
   if (!user) return send(res, 404, { error: 'User not found.' })
-  if (!match[2] && method === 'GET') {
-    const [stats, activity] = await Promise.all([workspaceStats(user.workspaceId), activityFor(user.id)])
-    return send(res, 200, { user: publicUser(user), stats, activity })
+  const prefix = `workspaces/${user.workspaceId}/`
+  if (match[3] && method === 'GET') {
+    const event = await eventInsights(prefix, match[3])
+    if (!event) return send(res, 404, { error: 'Event not found in this workspace.' })
+    await audit('view-user-event', ctx, { email: session.email, targetEmail: user.email, userId: user.id, eventId: match[3] })
+    return send(res, 200, { event })
   }
-  if (!match[2] || method !== 'POST') return send(res, 405, { error: 'Method not allowed' })
+  if (!match[2] && method === 'GET') {
+    const [stats, activity, profile] = await Promise.all([
+      workspaceStats(user.workspaceId), activityFor(user.id),
+      accounts().get(prefix + 'profile', { type: 'json' }) as Promise<Profile | null>,
+    ])
+    const season = []
+    for (const event of stats.events) {
+      const podiums = await accounts().get(prefix + 'podiums/' + event.id, { type: 'json' }) as ConfirmedPodium[] | null
+      if (podiums) season.push(...podiums)
+    }
+    await audit('view-user-portal', ctx, { email: session.email, targetEmail: user.email, userId: user.id })
+    return send(res, 200, {
+      user: publicUser(user), stats, activity,
+      profile: { name: profile?.name ?? user.name, nickname: profile?.nickname ?? user.nickname, timezone: profile?.timezone ?? 'Australia/Perth', entryFee: profile?.entryFee ?? 15 },
+      season: aggregatePodiums(season).map(({ name, first, second, third, events, points }) => ({ name, first, second, third, events, points })),
+    })
+  }
+  if (match[2] !== 'action' || method !== 'POST') return send(res, 405, { error: 'Method not allowed' })
   const input = await body(req)
   const action = String(input.action ?? '')
   const done = async (result: Record<string, unknown> = {}) => { await audit(action, ctx, { userId: user.id, email: user.email }); return send(res, 200, { ok: true, ...result }) }
